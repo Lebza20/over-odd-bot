@@ -1,0 +1,402 @@
+<xml xmlns="http://www.w3.org/1999/xhtml" is_dbot="true">
+
+  <!-- VARIABLES -->
+  <variables>
+    <variable id="v_init" islocal="false">martingale:initialStake</variable>
+    <variable id="v_mult" islocal="false">martingale:multiplier</variable>
+    <variable id="v_size" islocal="false">martingale:size</variable>
+    <variable id="v_total" islocal="false">martingale:totalProfit</variable>
+    <variable id="v_profitTh" islocal="false">martingale:profitThreshold</variable>
+    <variable id="v_lossTh" islocal="false">martingale:lossThreshold</variable>
+    <variable id="v_tradeAgain" islocal="false">martingale:tradeAgain</variable>
+    <variable id="v_maxStake" islocal="false">maxStake</variable>
+    <variable id="v_useMax" islocal="false">setMaxStake?</variable>
+
+    <variable id="v_last" islocal="false">LastDigit</variable>
+    <variable id="v_prev" islocal="false">PrevDigit</variable>
+    <variable id="v_run" islocal="false">runCount</variable>
+
+    <variable id="v_predType" islocal="false">PredictionType</variable>
+    <variable id="v_predNum" islocal="false">PredictionNumber</variable>
+  </variables>
+
+  <!-- TRADE DEFINITION: Volatility 1s (1HZ100V) - allow both contract types so we can pick Over/Under per trade -->
+  <block type="trade_definition" x="20" y="10">
+    <statement name="TRADE_OPTIONS">
+      <block type="trade_definition_market">
+        <field name="MARKET_LIST">synthetic_index</field>
+        <field name="SUBMARKET_LIST">random_index</field>
+        <field name="SYMBOL_LIST">1HZ100V</field>
+        <next>
+          <block type="trade_definition_tradetype">
+            <field name="TRADETYPECAT_LIST">digits</field>
+            <field name="TRADETYPE_LIST">overunder</field>
+            <next>
+              <block type="trade_definition_contracttype">
+                <!-- set to BOTH so BEFORE_PURCHASE chooses DIGITOVER or DIGITUNDER -->
+                <field name="TYPE_LIST">both</field>
+                <next>
+                  <block type="trade_definition_tradeoptions">
+                    <mutation has_prediction="true"></mutation>
+                    <field name="DURATIONTYPE_LIST">t</field>
+                    <value name="DURATION"><shadow type="math_number"><field name="NUM">1</field></shadow></value>
+
+                    <!-- AMOUNT comes from GetStake procedure -->
+                    <value name="AMOUNT">
+                      <block type="procedures_callreturn">
+                        <mutation name="GetStake"></mutation>
+                      </block>
+                    </value>
+
+                    <!-- Prediction number (we set this variable earlier in the loop) -->
+                    <value name="PREDICTION">
+                      <block type="variables_get"><field name="VAR">PredictionNumber</field></block>
+                    </value>
+
+                  </block>
+                </next>
+              </block>
+            </next>
+          </block>
+        </next>
+      </block>
+    </statement>
+
+    <!-- INITIALIZATION: sensible defaults & safety caps -->
+    <statement name="INITIALIZATION">
+      <block type="variables_set">
+        <field name="VAR">martingale:initialStake</field>
+        <value name="VALUE"><block type="math_number"><field name="NUM">0.35</field></block></value>
+        <next>
+          <block type="variables_set">
+            <field name="VAR">martingale:size</field>
+            <value name="VALUE"><block type="math_number"><field name="NUM">2</field></block></value>
+            <next>
+              <block type="variables_set">
+                <field name="VAR">martingale:multiplier</field>
+                <value name="VALUE"><block type="math_number"><field name="NUM">1</field></block></value>
+                <next>
+                  <block type="variables_set">
+                    <field name="VAR">martingale:totalProfit</field>
+                    <value name="VALUE"><block type="math_number"><field name="NUM">0</field></block></value>
+                    <next>
+                      <block type="variables_set">
+                        <field name="VAR">martingale:profitThreshold</field>
+                        <value name="VALUE"><block type="math_number"><field name="NUM">20</field></block></value>
+                        <next>
+                          <block type="variables_set">
+                            <field name="VAR">martingale:lossThreshold</field>
+                            <value name="VALUE"><block type="math_number"><field name="NUM">100</field></block></value>
+                            <next>
+                              <block type="variables_set">
+                                <field name="VAR">maxStake</field>
+                                <value name="VALUE"><block type="math_number"><field name="NUM">10</field></block></value>
+                                <next>
+                                  <block type="variables_set">
+                                    <field name="VAR">setMaxStake?</field>
+                                    <value name="VALUE"><block type="logic_boolean"><field name="BOOL">TRUE</field></block></value>
+                                    <next>
+                                      <block type="variables_set">
+                                        <field name="VAR">runCount</field>
+                                        <value name="VALUE"><block type="math_number"><field name="NUM">0</field></block></value>
+                                      </block>
+                                    </next>
+                                  </block>
+                                </next>
+                              </block>
+                            </next>
+                          </block>
+                        </next>
+                      </block>
+                    </next>
+                  </block>
+                </next>
+              </block>
+            </next>
+          </block>
+        </next>
+      </block>
+    </statement>
+  </block>
+
+  <!-- MAIN LOOP: read digits, decide prediction type (Over1 vs Under8), set prediction number -->
+  <block type="controls_repeat_ext" x="20" y="420">
+    <value name="TIMES"><block type="math_constant"><field name="CONSTANT">INFINITY</field></block></value>
+    <statement name="DO">
+      <block type="timeout">
+        <value name="SECONDS"><block type="math_number"><field name="NUM">1</field></block></value>
+        <statement name="TIMEOUTSTACK">
+
+          <!-- Read last digit -->
+          <block type="variables_set">
+            <field name="VAR">LastDigit</field>
+            <value name="VALUE"><block type="last_digit"></block></value>
+            <next>
+
+              <!-- Read previous digit (from the lastDigit list) -->
+              <block type="variables_set">
+                <field name="VAR">PrevDigit</field>
+                <value name="VALUE"><block type="lists_getIndex">
+                  <mutation at="true"></mutation>
+                  <field name="MODE">GET</field>
+                  <field name="WHERE">FROM_END</field>
+                  <value name="VALUE"><block type="lastDigitList"></block></value>
+                  <value name="AT"><block type="math_number"><field name="NUM">2</field></block></value>
+                </block></value>
+                <next>
+
+                  <!-- Decision logic:
+                       - If lastDigit == prevDigit == 1 => DIGITOVER, prediction number = 1 (Over 1)
+                       - Else => DIGITUNDER, prediction number = 8 (Under 8)
+                       This is a simple high-probability heuristic combining both bots' ideas.
+                  -->
+                  <block type="controls_if">
+                    <value name="IF0">
+                      <block type="logic_operation"><field name="OP">AND</field>
+                        <value name="A"><block type="logic_compare"><field name="OP">EQ</field>
+                          <value name="A"><block type="variables_get"><field name="VAR">LastDigit</field></block></value>
+                          <value name="B"><block type="math_number"><field name="NUM">1</field></block></value>
+                        </block></value>
+                        <value name="B"><block type="logic_compare"><field name="OP">EQ</field>
+                          <value name="A"><block type="variables_get"><field name="VAR">PrevDigit</field></block></value>
+                          <value name="B"><block type="math_number"><field name="NUM">1</field></block></value>
+                        </block></value>
+                      </block>
+                    </value>
+
+                    <statement name="DO0">
+                      <!-- Choose OVER 1 -->
+                      <block type="variables_set"><field name="VAR">PredictionType</field>
+                        <value name="VALUE"><block type="text"><field name="TEXT">DIGITOVER</field></block></value>
+                        <next>
+                          <block type="variables_set"><field name="VAR">PredictionNumber</field>
+                            <value name="VALUE"><block type="math_number"><field name="NUM">1</field></block></value>
+                          </block>
+                        </next>
+                      </block>
+                    </statement>
+
+                    <statement name="ELSE">
+                      <!-- Default: choose UNDER 8 -->
+                      <block type="variables_set"><field name="VAR">PredictionType</field>
+                        <value name="VALUE"><block type="text"><field name="TEXT">DIGITUNDER</field></block></value>
+                        <next>
+                          <block type="variables_set"><field name="VAR">PredictionNumber</field>
+                            <value name="VALUE"><block type="math_number"><field name="NUM">8</field></block></value>
+                          </block>
+                        </next>
+                      </block>
+                    </statement>
+
+                  </block>
+
+                </next>
+              </block>
+
+            </next>
+          </block>
+
+        </statement>
+      </block>
+
+      <!-- After deciding prediction details, the trade_definition above will pick up the PredictionNumber as the PREDICTION value.
+           We still need to actually purchase with the correct contract (DIGITOVER vs DIGITUNDER).
+           Do that in BEFORE_PURCHASE (below) using PredictionType to choose the purchase block.
+      -->
+    </statement>
+  </block>
+
+  <!-- BEFORE PURCHASE: use the chosen PredictionType to execute the correct purchase block -->
+  <block type="before_purchase" x="20" y="890">
+    <statement name="BEFOREPURCHASE_STACK">
+      <block type="controls_if">
+        <value name="IF0">
+          <block type="logic_compare"><field name="OP">EQ</field>
+            <value name="A"><block type="variables_get"><field name="VAR">PredictionType</field></block></value>
+            <value name="B"><block type="text"><field name="TEXT">DIGITOVER</field></block></value>
+          </block>
+        </value>
+        <statement name="DO0">
+          <!-- Purchase DIGITOVER with the PredictionNumber (should be 1) -->
+          <block type="purchase">
+            <field name="PURCHASE_LIST">DIGITOVER</field>
+          </block>
+        </statement>
+        <statement name="ELSE">
+          <!-- Purchase DIGITUNDER with the PredictionNumber (default 8) -->
+          <block type="purchase">
+            <field name="PURCHASE_LIST">DIGITUNDER</field>
+          </block>
+        </statement>
+      </block>
+    </statement>
+  </block>
+
+  <!-- AFTER PURCHASE: process profit, update multiplier, runCount, thresholds, and decide tradeAgain -->
+  <block type="after_purchase" x="520" y="10">
+    <statement name="AFTERPURCHASE_STACK">
+      <block type="procedures_callreturn">
+        <mutation name="ProcessAfterTrade">
+          <arg name="profit"></arg>
+          <arg name="win"></arg>
+        </mutation>
+        <value name="ARG0"><block type="read_details"><field name="DETAIL_INDEX">4</field></block></value>
+        <value name="ARG1"><block type="contract_check_result"><field name="CHECK_RESULT">win</field></block></value>
+      </block>
+    </statement>
+  </block>
+
+  <!-- PROCEDURE: GetStake (returns stake = multiplier * initialStake, capped by maxStake if enabled) -->
+  <block type="procedures_defreturn" x="20" y="1150">
+    <field name="NAME">GetStake</field>
+    <statement name="STACK">
+      <block type="variables_set"><field name="VAR">martingale:tradeAgain</field>
+        <value name="VALUE">
+          <block type="math_arithmetic"><field name="OP">MULTIPLY</field>
+            <value name="A"><block type="variables_get"><field name="VAR">martingale:multiplier</field></block></value>
+            <value name="B"><block type="variables_get"><field name="VAR">martingale:initialStake</field></block></value>
+          </block>
+        </value>
+        <next>
+          <block type="controls_if">
+            <value name="IF0">
+              <block type="logic_operation"><field name="OP">AND</field>
+                <value name="A"><block type="variables_get"><field name="VAR">setMaxStake?</field></block></value>
+                <value name="B"><block type="logic_compare"><field name="OP">GT</field>
+                  <value name="A"><block type="variables_get"><field name="VAR">martingale:tradeAgain</field></block></value>
+                  <value name="B"><block type="variables_get"><field name="VAR">maxStake</field></block></value>
+                </block></value>
+              </block>
+            </value>
+            <statement name="DO0">
+              <block type="variables_set"><field name="VAR">martingale:tradeAgain</field>
+                <value name="VALUE"><block type="variables_get"><field name="VAR">maxStake</field></block></value>
+              </block>
+            </statement>
+          </block>
+        </next>
+      </block>
+    </statement>
+    <value name="RETURN"><block type="variables_get"><field name="VAR">martingale:tradeAgain</field></block></value>
+  </block>
+
+  <!-- PROCEDURE: ProcessAfterTrade(profit, win)
+       - updates totalProfit
+       - increments runCount
+       - enforces initial-protection: for first 20 runs multiplier resets to 1 (no martingale)
+       - otherwise, on win reset multiplier=1, on loss increase multiplier *= size
+       - checks profit and loss thresholds to decide whether to continue
+  -->
+  <block type="procedures_defreturn" x="420" y="1150">
+    <mutation>
+      <arg name="profit"></arg>
+      <arg name="win"></arg>
+    </mutation>
+    <field name="NAME">ProcessAfterTrade</field>
+    <statement name="STACK">
+
+      <!-- Add last trade profit to totalProfit -->
+      <block type="math_change"><field name="VAR">martingale:totalProfit</field>
+        <value name="DELTA"><block type="variables_get"><field name="VAR">profit</field></block></value>
+        <next>
+
+          <!-- increment runCount -->
+          <block type="math_change"><field name="VAR">runCount</field>
+            <value name="DELTA"><block type="math_number"><field name="NUM">1</field></block></value>
+            <next>
+
+              <!-- If runCount < 20 -> keep multiplier at 1 (no martingale warming period) -->
+              <block type="controls_if">
+                <value name="IF0">
+                  <block type="logic_compare"><field name="OP">LT</field>
+                    <value name="A"><block type="variables_get"><field name="VAR">runCount</field></block></value>
+                    <value name="B"><block type="math_number"><field name="NUM">20</field></block></value>
+                  </block>
+                </value>
+                <statement name="DO0">
+                  <block type="variables_set"><field name="VAR">martingale:multiplier</field>
+                    <value name="VALUE"><block type="math_number"><field name="NUM">1</field></block></value>
+                  </block>
+                </statement>
+
+                <statement name="ELSE">
+                  <!-- Normal behaviour after warm-up -->
+                  <block type="controls_if">
+                    <value name="IF0"><block type="variables_get"><field name="VAR">win</field></block></value>
+                    <statement name="DO0">
+                      <!-- Win -> reset multiplier -->
+                      <block type="variables_set"><field name="VAR">martingale:multiplier</field>
+                        <value name="VALUE"><block type="math_number"><field name="NUM">1</field></block></value>
+                      </block>
+                    </statement>
+                    <statement name="ELSE">
+                      <!-- Loss -> increase multiplier -->
+                      <block type="variables_set"><field name="VAR">martingale:multiplier</field>
+                        <value name="VALUE"><block type="math_arithmetic"><field name="OP">MULTIPLY</field>
+                          <value name="A"><block type="variables_get"><field name="VAR">martingale:multiplier</field></block></value>
+                          <value name="B"><block type="variables_get"><field name="VAR">martingale:size</field></block></value>
+                        </block></value>
+                      </block>
+                    </statement>
+
+                    <next>
+                      <!-- THRESHOLD CHECKS -->
+                      <block type="controls_if">
+                        <!-- If totalProfit >= profitThreshold -> stop -->
+                        <value name="IF0">
+                          <block type="logic_compare"><field name="OP">GTE</field>
+                            <value name="A"><block type="variables_get"><field name="VAR">martingale:totalProfit</field></block></value>
+                            <value name="B"><block type="variables_get"><field name="VAR">martingale:profitThreshold</field></block></value>
+                          </block>
+                        </value>
+                        <statement name="DO0">
+                          <block type="variables_set"><field name="VAR">martingale:tradeAgain</field>
+                            <value name="VALUE"><block type="logic_boolean"><field name="BOOL">FALSE</field></block></value>
+                          </block>
+                        </statement>
+
+                        <statement name="ELSE">
+                          <!-- Check loss threshold: if totalProfit <= -lossThreshold -> stop -->
+                          <block type="controls_if">
+                            <value name="IF0">
+                              <block type="logic_compare"><field name="OP">LTE</field>
+                                <value name="A"><block type="variables_get"><field name="VAR">martingale:totalProfit</field></block></value>
+                                <value name="B">
+                                  <block type="math_arithmetic"><field name="OP">MINUS</field>
+                                    <value name="A"><shadow type="math_number"><field name="NUM">0</field></shadow></value>
+                                    <value name="B"><block type="variables_get"><field name="VAR">martingale:lossThreshold</field></block></value>
+                                  </block>
+                                </value>
+                              </block>
+                            </value>
+                            <statement name="DO0">
+                              <block type="variables_set"><field name="VAR">martingale:tradeAgain</field>
+                                <value name="VALUE"><block type="logic_boolean"><field name="BOOL">FALSE</field></block></value>
+                              </block>
+                            </statement>
+                            <statement name="ELSE">
+                              <block type="variables_set"><field name="VAR">martingale:tradeAgain</field>
+                                <value name="VALUE"><block type="logic_boolean"><field name="BOOL">TRUE</field></block></value>
+                              </block>
+                            </statement>
+                          </block>
+                        </statement>
+
+                      </block>
+                    </next>
+
+                  </block>
+                </statement>
+
+              </block>
+
+            </next>
+          </block>
+        </next>
+      </block>
+    </statement>
+
+    <value name="RETURN"><block type="variables_get"><field name="VAR">martingale:tradeAgain</field></block></value>
+  </block>
+
+</xml>
